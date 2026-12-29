@@ -1,27 +1,91 @@
-import { useEffect, useMemo, useState } from 'react'
-import { CheckCircle2, X } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { CheckCircle2, X, Database, AlertTriangle, Loader2 } from 'lucide-react'
 import Header from './components/Header'
+import Logo from './components/Logo'
 import SummarySection from './components/SummarySection'
 import ApplicationGrid from './components/ApplicationGrid'
 import AuthPage from './components/AuthPage'
-import { MINISTRIES, getApplicationMeta } from './data/seedData'
-import { clearSession, getApplications, getSession } from './utils/storage'
+import BusinessDashboard from './components/business/BusinessDashboard'
+import { MINISTRIES as FALLBACK_MINISTRIES, getApplicationMeta } from './data/seedData'
+import { isSupabaseConfigured } from './lib/supabase'
+import {
+  fetchApplications,
+  fetchBusinessProfile,
+  fetchMinistries,
+  fetchVaultDocuments,
+  getCurrentSessionUser,
+  signOutUser,
+  subscribeToUpdates,
+  upsertBusinessProfile,
+  upsertVaultDocument,
+} from './services/api'
 
 export default function App() {
+  const [ministries, setMinistries] = useState(FALLBACK_MINISTRIES)
   const [applications, setApplications] = useState([])
   const [user, setUser] = useState(null)
-  const [activeView, setActiveView] = useState('dashboard') // 'dashboard' | 'auth'
-  const [activeFilter, setActiveFilter] = useState('Approved') // 'Approved' | 'Pending' | 'Query' | 'Rejected'
+  const [profile, setProfile] = useState(null)
+  const [vault, setVault] = useState({})
+  const [loading, setLoading] = useState(isSupabaseConfigured)
+  const [errorBanner, setErrorBanner] = useState('')
+  const [activeView, setActiveView] = useState('dashboard')
+  const [activeFilter, setActiveFilter] = useState('Approved')
   const [notice, setNotice] = useState(null)
 
-  useEffect(() => {
-    setApplications(getApplications())
-    setUser(getSession())
-
-    const onStorageChange = () => setApplications(getApplications())
-    window.addEventListener('storage', onStorageChange)
-    return () => window.removeEventListener('storage', onStorageChange)
+  const refreshData = useCallback(async () => {
+    if (!isSupabaseConfigured) return
+    try {
+      const [dbMinistries, dbApps] = await Promise.all([
+        fetchMinistries(),
+        fetchApplications(),
+      ])
+      if (dbMinistries.length > 0) setMinistries(dbMinistries)
+      setApplications(dbApps)
+      setErrorBanner('')
+    } catch (err) {
+      setErrorBanner(
+        err.message ||
+          'Failed to load data from Supabase. Verify supabase/schema.sql has been executed.'
+      )
+    }
   }, [])
+
+  useEffect(() => {
+    if (!isSupabaseConfigured) return
+    let active = true
+
+    async function bootstrap() {
+      setLoading(true)
+      try {
+        const [sessionUser] = await Promise.all([
+          getCurrentSessionUser(),
+          refreshData(),
+        ])
+        if (!active) return
+        setUser(sessionUser)
+        if (sessionUser?.role === 'business') {
+          const [bizProfile, bizVault] = await Promise.all([
+            fetchBusinessProfile(sessionUser.id),
+            fetchVaultDocuments(sessionUser.id),
+          ])
+          if (!active) return
+          setProfile(bizProfile)
+          setVault(bizVault)
+        }
+      } catch (err) {
+        if (active) setErrorBanner(err.message || 'Supabase initialization failed.')
+      } finally {
+        if (active) setLoading(false)
+      }
+    }
+
+    bootstrap()
+    const unsubscribe = subscribeToUpdates(() => refreshData())
+    return () => {
+      active = false
+      unsubscribe()
+    }
+  }, [refreshData])
 
   const counts = useMemo(() => {
     let approved = 0
@@ -37,37 +101,99 @@ export default function App() {
       else pending += 1
     })
 
-    return {
-      Approved: approved,
-      Pending: pending,
-      Query: query,
-      Rejected: rejected,
-    }
+    return { Approved: approved, Pending: pending, Query: query, Rejected: rejected }
   }, [applications])
 
   const stats = useMemo(
     () => ({
-      ministries: MINISTRIES.length,
+      ministries: ministries.length,
       total: applications.length,
       approved: counts.Approved,
       pending: counts.Pending,
       query: counts.Query,
       rejected: counts.Rejected,
     }),
-    [applications.length, counts]
+    [ministries.length, applications.length, counts]
   )
 
-  function handleAuthSuccess(sessionUser, message) {
+  async function handleAuthSuccess(sessionUser, message) {
     setUser(sessionUser)
-    setActiveView('dashboard')
+    if (sessionUser.role === 'business') {
+      try {
+        const [bizProfile, bizVault] = await Promise.all([
+          fetchBusinessProfile(sessionUser.id),
+          fetchVaultDocuments(sessionUser.id),
+        ])
+        setProfile(bizProfile)
+        setVault(bizVault)
+      } catch {
+        setProfile(null)
+        setVault({})
+      }
+      setActiveView('business')
+    } else {
+      setActiveView('dashboard')
+    }
     setNotice(message)
+    refreshData()
   }
 
-  function handleSignOut() {
-    clearSession()
+  async function handleSignOut() {
+    await signOutUser()
     setUser(null)
+    setProfile(null)
+    setVault({})
     setActiveView('dashboard')
     setNotice('You have been signed out.')
+  }
+
+  function handleGoPortal() {
+    if (!user) {
+      setActiveView('auth')
+      return
+    }
+    setActiveView(user.role === 'business' ? 'business' : 'dashboard')
+  }
+
+  async function handleSaveProfile(nextProfile) {
+    if (!user) return
+    try {
+      const saved = await upsertBusinessProfile(user.id, nextProfile)
+      setProfile(saved)
+      setNotice('Business profile saved to Supabase.')
+    } catch (err) {
+      setErrorBanner(err.message || 'Could not save business profile.')
+    }
+  }
+
+  async function handleSaveVaultDoc(docRecord, file) {
+    if (!user) return
+    const saved = await upsertVaultDocument(user.id, docRecord, file)
+    setVault((prev) => ({ ...prev, [saved.id]: saved }))
+  }
+
+  if (!isSupabaseConfigured) {
+    return (
+      <div className="bg-gov-grid flex min-h-screen flex-col items-center justify-center bg-slate-50 px-4 py-12">
+        <div className="w-full max-w-2xl rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
+          <Logo />
+          <div className="mt-6 flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
+            <Database className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" />
+            <div>
+              <h1 className="font-display text-base font-bold">
+                Supabase Database Connection Required
+              </h1>
+              <p className="mt-1 text-xs leading-relaxed text-amber-900">
+                Copy <code className="font-mono">.env.example</code> to{' '}
+                <code className="font-mono">.env</code> and set{' '}
+                <code className="font-mono">VITE_SUPABASE_URL</code> and{' '}
+                <code className="font-mono">VITE_SUPABASE_ANON_KEY</code>.
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+    )
   }
 
   return (
@@ -77,12 +203,31 @@ export default function App() {
         user={user}
         activeView={activeView}
         onGoHome={() => setActiveView('dashboard')}
+        onGoPortal={handleGoPortal}
         onOpenAuth={() => {
           setNotice(null)
           setActiveView('auth')
         }}
         onSignOut={handleSignOut}
       />
+
+      {errorBanner && (
+        <div className="mx-auto mt-4 w-full max-w-7xl px-4 sm:px-6 lg:px-8">
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-900 shadow-xs">
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600" />
+              <span>{errorBanner}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setErrorBanner('')}
+              className="cursor-pointer rounded-md p-1 text-rose-700 hover:bg-rose-100"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {notice && (
         <div className="mx-auto mt-4 w-full max-w-7xl px-4 sm:px-6 lg:px-8">
@@ -103,29 +248,54 @@ export default function App() {
         </div>
       )}
 
-      {activeView === 'dashboard' ? (
-        <main className="flex-1">
-          <SummarySection ministries={MINISTRIES} stats={stats} />
-          <ApplicationGrid
-            applications={applications}
-            activeFilter={activeFilter}
-            onFilterChange={setActiveFilter}
-            counts={counts}
-          />
+      {loading ? (
+        <main className="flex flex-1 items-center justify-center py-20">
+          <div className="flex items-center gap-2.5 text-sm font-semibold text-civic-900">
+            <Loader2 className="h-5 w-5 animate-spin text-sky-600" />
+            Connecting to Supabase...
+          </div>
         </main>
       ) : (
-        <div className="flex-1">
-          <AuthPage
-            onBack={() => setActiveView('dashboard')}
-            onAuthSuccess={handleAuthSuccess}
-          />
-        </div>
+        <>
+          {activeView === 'dashboard' && (
+            <main className="flex-1">
+              <SummarySection ministries={ministries} stats={stats} />
+              <ApplicationGrid
+                applications={applications}
+                activeFilter={activeFilter}
+                onFilterChange={setActiveFilter}
+                counts={counts}
+              />
+            </main>
+          )}
+
+          {activeView === 'auth' && (
+            <div className="flex-1">
+              <AuthPage
+                onBack={() => setActiveView('dashboard')}
+                onAuthSuccess={handleAuthSuccess}
+              />
+            </div>
+          )}
+
+          {activeView === 'business' && user?.role === 'business' && (
+            <div className="flex-1">
+              <BusinessDashboard
+                user={user}
+                profile={profile}
+                vault={vault}
+                onSaveProfile={handleSaveProfile}
+                onSaveVaultDoc={handleSaveVaultDoc}
+              />
+            </div>
+          )}
+        </>
       )}
 
       <footer className="mt-auto border-t border-slate-200 bg-white">
         <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-2 px-4 py-5 text-xs text-slate-500 sm:flex-row sm:px-6 lg:px-8">
           <span className="font-medium text-slate-700">
-            Smart Clearance Voice Agent — Phase 1 Public Portal
+            Smart Clearance Voice Agent — Supabase Live Portal
           </span>
           <span>Multi-Department Industrial Clearance &amp; Bottleneck AI Agent</span>
         </div>

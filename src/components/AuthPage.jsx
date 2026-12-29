@@ -6,22 +6,20 @@ import {
   Lock,
   Info,
   AlertCircle,
-  KeyRound,
   UserPlus,
   LogIn,
+  Loader2,
+  Database,
 } from 'lucide-react'
 import Logo from './Logo'
-import { BUSINESS_TYPES, PRECREATED_OFFICERS } from '../data/seedData'
-import {
-  authenticateBusinessUser,
-  authenticateOfficer,
-  registerBusinessUser,
-} from '../utils/storage'
+import { BUSINESS_TYPES } from '../data/seedData'
+import { authenticateUser, registerBusinessUser } from '../services/api'
 
 export default function AuthPage({ onBack, onAuthSuccess }) {
   const [roleTab, setRoleTab] = useState('business') // 'business' | 'officer'
   const [businessMode, setBusinessMode] = useState('login') // 'login' | 'signup'
   const [error, setError] = useState('')
+  const [submitting, setSubmitting] = useState(false)
 
   // Business Login state
   const [bizLoginEmail, setBizLoginEmail] = useState('')
@@ -48,18 +46,28 @@ export default function AuthPage({ onBack, onAuthSuccess }) {
     setError('')
   }
 
-  function handleBusinessLogin(e) {
+  async function handleBusinessLogin(e) {
     e.preventDefault()
     setError('')
-    const result = authenticateBusinessUser(bizLoginEmail, bizLoginPassword)
-    if (!result.ok) {
-      setError(result.error)
-      return
+    setSubmitting(true)
+    try {
+      const result = await authenticateUser(bizLoginEmail, bizLoginPassword, 'business')
+      if (!result.ok) {
+        setError(result.error)
+        return
+      }
+      onAuthSuccess(
+        result.user,
+        `Signed in as ${result.user.fullName} (${result.user.businessType || 'Business User'}).`
+      )
+    } catch (err) {
+      setError(err.message || 'Sign in failed.')
+    } finally {
+      setSubmitting(false)
     }
-    onAuthSuccess(result.user, `Signed in as ${result.user.fullName} (${result.user.businessType}).`)
   }
 
-  function handleBusinessSignUp(e) {
+  async function handleBusinessSignUp(e) {
     e.preventDefault()
     setError('')
 
@@ -72,48 +80,50 @@ export default function AuthPage({ onBack, onAuthSuccess }) {
       return
     }
 
-    const result = registerBusinessUser({
-      fullName,
-      phone,
-      email: signupEmail,
-      businessType,
-      password: signupPassword,
-    })
+    setSubmitting(true)
+    try {
+      const result = await registerBusinessUser({
+        fullName,
+        phone,
+        email: signupEmail,
+        businessType,
+        password: signupPassword,
+      })
 
-    if (!result.ok) {
-      setError(result.error)
-      return
+      if (!result.ok) {
+        setError(result.error)
+        return
+      }
+      onAuthSuccess(
+        result.user,
+        `Account created! Welcome, ${result.user.fullName} (${result.user.businessType}).`
+      )
+    } catch (err) {
+      setError(err.message || 'Registration failed.')
+    } finally {
+      setSubmitting(false)
     }
-    onAuthSuccess(
-      result.user,
-      `Account created! Welcome, ${result.user.fullName} (${result.user.businessType}).`
-    )
   }
 
-  function handleOfficerLogin(e) {
+  async function handleOfficerLogin(e) {
     e.preventDefault()
     setError('')
-    const result = authenticateOfficer(officerEmail, officerPassword)
-    if (!result.ok) {
-      setError(result.error)
-      return
+    setSubmitting(true)
+    try {
+      const result = await authenticateUser(officerEmail, officerPassword, 'officer')
+      if (!result.ok) {
+        setError(result.error)
+        return
+      }
+      onAuthSuccess(
+        result.user,
+        `Officer session active: ${result.user.fullName} — ${result.user.department}.`
+      )
+    } catch (err) {
+      setError(err.message || 'Officer login failed.')
+    } finally {
+      setSubmitting(false)
     }
-    onAuthSuccess(
-      result.user,
-      `Officer session active: ${result.user.fullName} — ${result.user.department}.`
-    )
-  }
-
-  function fillOfficerDemo(officer) {
-    setOfficerEmail(officer.email)
-    setOfficerPassword(officer.password)
-    setError('')
-  }
-
-  function fillBusinessDemo() {
-    setBizLoginEmail('investor@bharatalloys.in')
-    setBizLoginPassword('demo123')
-    setError('')
   }
 
   return (
@@ -136,8 +146,8 @@ export default function AuthPage({ onBack, onAuthSuccess }) {
               Unified Portal Access
             </h1>
             <p className="mt-2.5 text-sm leading-relaxed text-sky-100/80">
-              Sign in to access the multi-department industrial clearance gateway.
-              Choose your role to continue.
+              Sign in with Supabase Auth to access the live multi-department industrial
+              clearance database.
             </p>
 
             <div className="mt-8 space-y-4">
@@ -147,8 +157,8 @@ export default function AuthPage({ onBack, onAuthSuccess }) {
                   Business User (Companies / Investors)
                 </div>
                 <p className="mt-1.5 text-xs leading-relaxed text-sky-100/75">
-                  Create a new company account or log in to manage future clearance
-                  submissions and track approvals.
+                  Create a new company account or log in to manage onboarding, vault
+                  documents, payments, and live applications.
                 </p>
               </div>
 
@@ -158,16 +168,16 @@ export default function AuthPage({ onBack, onAuthSuccess }) {
                   Ministry Officer (Government Officials)
                 </div>
                 <p className="mt-1.5 text-xs leading-relaxed text-sky-100/75">
-                  Restricted official sign-in only. Government accounts are
-                  pre-created in the database.
+                  Restricted official sign-in only. Government accounts are pre-created in
+                  the Supabase database.
                 </p>
               </div>
             </div>
           </div>
 
           <div className="mt-8 flex items-center gap-2 border-t border-white/10 pt-5 text-xs text-sky-100/70">
-            <Lock className="h-3.5 w-3.5 shrink-0 text-emerald-300" />
-            <span>Phase 1 local authentication stored in browser localStorage.</span>
+            <Database className="h-3.5 w-3.5 shrink-0 text-emerald-300" />
+            <span>Authenticated via Supabase Auth &amp; PostgreSQL RLS.</span>
           </div>
         </aside>
 
@@ -209,7 +219,6 @@ export default function AuthPage({ onBack, onAuthSuccess }) {
             </button>
           </div>
 
-          {/* Error Banner */}
           {error && (
             <div
               role="alert"
@@ -235,7 +244,6 @@ export default function AuthPage({ onBack, onAuthSuccess }) {
                   </p>
                 </div>
 
-                {/* Login / Sign Up Sub-Toggle */}
                 <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs font-semibold">
                   <button
                     type="button"
@@ -302,34 +310,16 @@ export default function AuthPage({ onBack, onAuthSuccess }) {
 
                   <button
                     type="submit"
-                    className="mt-2 inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-civic-900 px-4 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-civic-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-600 focus-visible:ring-offset-2"
+                    disabled={submitting}
+                    className="mt-2 inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-civic-900 px-4 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-civic-800 disabled:opacity-60"
                   >
-                    <LogIn className="h-4 w-4" />
+                    {submitting ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <LogIn className="h-4 w-4" />
+                    )}
                     Sign In as Business User
                   </button>
-
-                  {/* Demo Business Credentials */}
-                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="text-xs text-slate-600">
-                        <span className="font-semibold text-slate-800">Demo Investor:</span>{' '}
-                        <code className="rounded bg-white px-1.5 py-0.5 font-mono text-[11px] text-civic-900 ring-1 ring-slate-200">
-                          investor@bharatalloys.in
-                        </code>{' '}
-                        /{' '}
-                        <code className="rounded bg-white px-1.5 py-0.5 font-mono text-[11px] text-civic-900 ring-1 ring-slate-200">
-                          demo123
-                        </code>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={fillBusinessDemo}
-                        className="shrink-0 cursor-pointer rounded-md border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-civic-900 transition hover:bg-civic-50"
-                      >
-                        Fill
-                      </button>
-                    </div>
-                  </div>
 
                   <p className="text-center text-xs text-slate-500">
                     New investor or company?{' '}
@@ -358,7 +348,7 @@ export default function AuthPage({ onBack, onAuthSuccess }) {
                         required
                         value={fullName}
                         onChange={(e) => setFullName(e.target.value)}
-                        placeholder="e.g., Arjun Mehta"
+                        placeholder="Full name"
                         className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-civic-700 focus:outline-none focus:ring-2 focus:ring-sky-500/20"
                       />
                     </div>
@@ -445,9 +435,14 @@ export default function AuthPage({ onBack, onAuthSuccess }) {
 
                   <button
                     type="submit"
-                    className="mt-2 inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-civic-900 px-4 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-civic-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-600 focus-visible:ring-offset-2"
+                    disabled={submitting}
+                    className="mt-2 inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-civic-900 px-4 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-civic-800 disabled:opacity-60"
                   >
-                    <UserPlus className="h-4 w-4" />
+                    {submitting ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <UserPlus className="h-4 w-4" />
+                    )}
                     Create Business Account
                   </button>
 
@@ -482,7 +477,6 @@ export default function AuthPage({ onBack, onAuthSuccess }) {
                 </p>
               </div>
 
-              {/* Required official note */}
               <div className="mt-4 flex items-start gap-2.5 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-xs font-medium text-sky-950">
                 <Info className="mt-0.5 h-4 w-4 shrink-0 text-sky-700" />
                 <span>Government accounts are pre-created in the database.</span>
@@ -502,7 +496,7 @@ export default function AuthPage({ onBack, onAuthSuccess }) {
                     required
                     value={officerEmail}
                     onChange={(e) => setOfficerEmail(e.target.value)}
-                    placeholder="officer@fire.gov"
+                    placeholder="name@department.gov"
                     className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-civic-700 focus:outline-none focus:ring-2 focus:ring-sky-500/20"
                   />
                 </div>
@@ -527,45 +521,17 @@ export default function AuthPage({ onBack, onAuthSuccess }) {
 
                 <button
                   type="submit"
-                  className="mt-2 inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-civic-900 px-4 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-civic-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-600 focus-visible:ring-offset-2"
+                  disabled={submitting}
+                  className="mt-2 inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-civic-900 px-4 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-civic-800 disabled:opacity-60"
                 >
-                  <ShieldCheck className="h-4 w-4" />
+                  {submitting ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <ShieldCheck className="h-4 w-4" />
+                  )}
                   Sign In as Ministry Officer
                 </button>
               </form>
-
-              {/* Demo Officer Credentials */}
-              <div className="mt-6 rounded-xl border border-slate-200 bg-slate-50 p-4">
-                <div className="mb-2.5 flex items-center gap-2 text-xs font-semibold text-slate-700">
-                  <KeyRound className="h-3.5 w-3.5 text-civic-800" />
-                  <span>Demo Government Credentials</span>
-                </div>
-                <div className="max-h-56 space-y-2 overflow-y-auto pr-1">
-                  {PRECREATED_OFFICERS.map((officer) => (
-                    <div
-                      key={officer.id}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
-                    >
-                      <div className="min-w-0">
-                        <div className="font-semibold text-slate-800">
-                          {officer.department}
-                        </div>
-                        <div className="mt-0.5 font-mono text-[11px] text-slate-600">
-                          {officer.email} <span className="text-slate-300">/</span>{' '}
-                          {officer.password}
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => fillOfficerDemo(officer)}
-                        className="shrink-0 cursor-pointer rounded-md border border-slate-300 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-civic-900 transition hover:bg-civic-900 hover:text-white"
-                      >
-                        Use
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              </div>
             </div>
           )}
         </section>
