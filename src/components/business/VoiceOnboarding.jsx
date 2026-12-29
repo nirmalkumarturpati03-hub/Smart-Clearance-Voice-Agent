@@ -16,7 +16,6 @@ import {
 import { VOICE_LANGUAGES } from '../../data/aiContent'
 import { SECTORS } from '../../data/seedData'
 import {
-  listClonedVoices,
   playBase64Wav,
   processVoiceBatch,
   retryExtractTranscript,
@@ -36,10 +35,6 @@ export default function VoiceOnboarding({ profile, onConfirmProfile, onNextStep 
   const [muted, setMuted] = useState(false)
   const [voiceError, setVoiceError] = useState('')
   const [geminiCallsUsed, setGeminiCallsUsed] = useState(0)
-  const [customVoiceId, setCustomVoiceId] = useState('')
-  const [clonedVoices, setClonedVoices] = useState([])
-  const [loadingVoices, setLoadingVoices] = useState(false)
-  const [activeTtsMode, setActiveTtsMode] = useState('bulbul:v3')
   const [pendingRetry, setPendingRetry] = useState(null) // { transcript, batch, index }
 
   const [transcript, setTranscript] = useState(() => [
@@ -81,32 +76,10 @@ export default function VoiceOnboarding({ profile, onConfirmProfile, onNextStep 
     setVoiceError('')
   }
 
-  async function handleLoadClonedVoices() {
-    setVoiceError('')
-    setLoadingVoices(true)
-    try {
-      const data = await listClonedVoices()
-      setClonedVoices(data.voices || [])
-      if (!customVoiceId && data.defaultVoiceId) {
-        setCustomVoiceId(data.defaultVoiceId)
-      } else if (!customVoiceId && data.voices?.[0]?.id) {
-        setCustomVoiceId(data.voices[0].id)
-      }
-      if (!data.voices?.length) {
-        setVoiceError('No saved cloned voices found in your Sarvam AI workspace yet.')
-      }
-    } catch (err) {
-      setVoiceError(err.message || 'Could not load Sarvam cloned voices.')
-    } finally {
-      setLoadingVoices(false)
-    }
-  }
-
   async function speakPrompt(text, bcp47) {
     if (muted) return
     try {
-      const payload = await synthesizeSpeech(text, bcp47, customVoiceId)
-      if (payload?.mode) setActiveTtsMode(payload.mode)
+      const payload = await synthesizeSpeech(text, bcp47)
       await playBase64Wav(payload?.audioBase64 || '')
     } catch (err) {
       // Non-fatal: still let the user record even if TTS key isn't set or autoplay is blocked
@@ -368,8 +341,8 @@ export default function VoiceOnboarding({ profile, onConfirmProfile, onNextStep 
           </div>
         </div>
 
-        {/* Credit Saver Batch Progress + Custom Cloned Voice Selector */}
-        <div className="space-y-2 border-b border-slate-100 bg-emerald-50/60 px-5 py-2.5 text-xs">
+        {/* Credit Saver Batch Progress */}
+        <div className="border-b border-slate-100 bg-emerald-50/60 px-5 py-2.5 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="inline-flex items-center gap-1.5 font-semibold text-emerald-900">
               <Zap className="h-3.5 w-3.5 text-emerald-600" />
@@ -377,41 +350,6 @@ export default function VoiceOnboarding({ profile, onConfirmProfile, onNextStep 
             </div>
             <span className="rounded-full bg-white px-2.5 py-0.5 font-mono text-[11px] font-semibold text-emerald-800 ring-1 ring-emerald-200">
               Calls used: {geminiCallsUsed}/2
-            </span>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 pt-1">
-            <input
-              type="text"
-              value={customVoiceId}
-              onChange={(e) => setCustomVoiceId(e.target.value)}
-              placeholder="Optional: Sarvam Cloned voice_id (defaults to Bulbul / SARVAM_VOICE_ID)"
-              className="min-w-[180px] flex-1 rounded-md border border-emerald-200 bg-white px-2.5 py-1 text-[11px] font-mono text-slate-800 placeholder:font-sans placeholder:text-slate-400 focus:border-civic-700 focus:outline-none"
-            />
-            {clonedVoices.length > 0 && (
-              <select
-                value={customVoiceId}
-                onChange={(e) => setCustomVoiceId(e.target.value)}
-                className="rounded-md border border-emerald-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-800"
-              >
-                <option value="">Default (Bulbul / Secret)</option>
-                {clonedVoices.map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {v.name} ({v.status})
-                  </option>
-                ))}
-              </select>
-            )}
-            <button
-              type="button"
-              disabled={loadingVoices}
-              onClick={handleLoadClonedVoices}
-              className="cursor-pointer rounded-md border border-emerald-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-emerald-900 transition hover:bg-emerald-100 disabled:opacity-60"
-            >
-              {loadingVoices ? 'Loading...' : 'Load My Voices'}
-            </button>
-            <span className="rounded bg-white px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 ring-1 ring-slate-200">
-              {customVoiceId || activeTtsMode === 'cloned' ? 'Cloned Voice' : 'Bulbul v3'}
             </span>
           </div>
         </div>
