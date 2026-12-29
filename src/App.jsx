@@ -6,9 +6,12 @@ import SummarySection from './components/SummarySection'
 import ApplicationGrid from './components/ApplicationGrid'
 import AuthPage from './components/AuthPage'
 import BusinessDashboard from './components/business/BusinessDashboard'
+import OfficerDashboard from './components/officer/OfficerDashboard'
 import { MINISTRIES as FALLBACK_MINISTRIES, getApplicationMeta } from './data/seedData'
 import { isSupabaseConfigured } from './lib/supabase'
 import {
+  actOnApplicationStage,
+  createNotification,
   fetchApplications,
   fetchBusinessProfile,
   fetchMinistries,
@@ -33,7 +36,7 @@ export default function App() {
   const [vault, setVault] = useState({})
   const [loading, setLoading] = useState(isSupabaseConfigured)
   const [errorBanner, setErrorBanner] = useState('')
-  const [activeView, setActiveView] = useState('dashboard')
+  const [activeView, setActiveView] = useState('dashboard') // 'dashboard' | 'auth' | 'business' | 'officer'
   const [activeFilter, setActiveFilter] = useState('Approved')
   const [notice, setNotice] = useState(null)
 
@@ -87,7 +90,10 @@ export default function App() {
     }
 
     bootstrap()
-    const unsubscribe = subscribeToUpdates(() => refreshData())
+    const unsubscribe = subscribeToUpdates(() => {
+      refreshData()
+    })
+
     return () => {
       active = false
       unsubscribe()
@@ -108,7 +114,12 @@ export default function App() {
       else pending += 1
     })
 
-    return { Approved: approved, Pending: pending, Query: query, Rejected: rejected }
+    return {
+      Approved: approved,
+      Pending: pending,
+      Query: query,
+      Rejected: rejected,
+    }
   }, [applications])
 
   const stats = useMemo(
@@ -139,7 +150,7 @@ export default function App() {
       }
       setActiveView('business')
     } else {
-      setActiveView('dashboard')
+      setActiveView('officer')
     }
     setNotice(message)
     refreshData()
@@ -159,7 +170,7 @@ export default function App() {
       setActiveView('auth')
       return
     }
-    setActiveView(user.role === 'business' ? 'business' : 'dashboard')
+    setActiveView(user.role === 'officer' ? 'officer' : 'business')
   }
 
   async function handleSaveProfile(nextProfile) {
@@ -185,6 +196,18 @@ export default function App() {
     setNotice(`Submitted ${appId} (${payload.companyName}) to Supabase.`)
   }
 
+  async function handleActOnStage(payload) {
+    try {
+      await actOnApplicationStage(payload)
+      await refreshData()
+      setNotice(
+        `Updated ${payload.app.id} → ${payload.action} in Supabase (synced live).`
+      )
+    } catch (err) {
+      setErrorBanner(err.message || 'Could not update approval stage.')
+    }
+  }
+
   async function handleReplyQuery(payload) {
     try {
       await replyToQuery(payload)
@@ -205,6 +228,16 @@ export default function App() {
     }
   }
 
+  async function handleSendReminder(notifPayload) {
+    try {
+      await createNotification(notifPayload)
+      await refreshData()
+      setNotice(notifPayload.title)
+    } catch (err) {
+      setErrorBanner(err.message || 'Could not dispatch reminder.')
+    }
+  }
+
   if (!isSupabaseConfigured) {
     return (
       <div className="bg-gov-grid flex min-h-screen flex-col items-center justify-center bg-slate-50 px-4 py-12">
@@ -217,13 +250,43 @@ export default function App() {
                 Supabase Database Connection Required
               </h1>
               <p className="mt-1 text-xs leading-relaxed text-amber-900">
-                Copy <code className="font-mono">.env.example</code> to{' '}
-                <code className="font-mono">.env</code> and set{' '}
-                <code className="font-mono">VITE_SUPABASE_URL</code> and{' '}
-                <code className="font-mono">VITE_SUPABASE_ANON_KEY</code>.
+                All mock data and local demo credentials have been removed. Connect your
+                live Supabase project to load real applications, authentication, and
+                document storage.
               </p>
             </div>
           </div>
+
+          <ol className="mt-6 space-y-3 text-sm text-slate-700">
+            <li className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+              <strong className="text-civic-900">1. Run the database schema</strong>
+              <p className="mt-1 text-xs text-slate-600">
+                Open Supabase Dashboard → <strong>SQL Editor</strong> and execute{' '}
+                <code className="rounded bg-white px-1.5 py-0.5 font-mono text-[11px] ring-1 ring-slate-200">
+                  supabase/schema.sql
+                </code>
+                .
+              </p>
+            </li>
+            <li className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+              <strong className="text-civic-900">2. Configure environment variables</strong>
+              <p className="mt-1 text-xs text-slate-600">
+                Copy <code className="font-mono">.env.example</code> to{' '}
+                <code className="font-mono">.env</code> and set:
+              </p>
+              <pre className="mt-2 overflow-x-auto rounded-lg bg-civic-900 p-3 font-mono text-[11px] text-emerald-300">
+{`VITE_SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co
+VITE_SUPABASE_ANON_KEY=YOUR_SUPABASE_ANON_KEY`}
+              </pre>
+            </li>
+            <li className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+              <strong className="text-civic-900">3. Restart Vite dev server</strong>
+              <p className="mt-1 text-xs text-slate-600">
+                Run <code className="font-mono">npm run dev</code> after adding{' '}
+                <code className="font-mono">.env</code>.
+              </p>
+            </li>
+          </ol>
         </div>
       </div>
     )
@@ -324,6 +387,17 @@ export default function App() {
                 onSubmitApplication={handleSubmitApplication}
                 onReplyQuery={handleReplyQuery}
                 onResubmitRejected={handleResubmitRejected}
+              />
+            </div>
+          )}
+
+          {activeView === 'officer' && user?.role === 'officer' && (
+            <div className="flex-1">
+              <OfficerDashboard
+                user={user}
+                applications={applications}
+                onActOnStage={handleActOnStage}
+                onSendReminder={handleSendReminder}
               />
             </div>
           )}

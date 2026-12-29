@@ -16,7 +16,7 @@ import {
   MINISTRY_BY_ID,
   DEPENDENCY_RULES,
 } from '../../data/seedData'
-import { getDocumentChecklistForBusinessType } from '../../data/aiContent'
+import { getUniqueRequiredDocsForSector } from '../../data/ministryDocuments'
 
 export default function ApprovalRoadmap({
   user,
@@ -30,8 +30,8 @@ export default function ApprovalRoadmap({
   const sector =
     SECTORS.find((s) => s.id === (profile?.sector || 'manufacturing')) || SECTORS[0]
   const requiredMinistryIds = sector.ministries
-  const checklist = getDocumentChecklistForBusinessType(user.businessType)
-  const verifiedCount = checklist.filter((d) => vault[d.id]?.status === 'Verified').length
+  const { uniqueDocs: checklist } = getUniqueRequiredDocsForSector(sector.id)
+  const verifiedCount = checklist.filter((d) => vault[d.docKey]?.status === 'Verified').length
 
   const activeDependencies = DEPENDENCY_RULES.filter(
     (rule) =>

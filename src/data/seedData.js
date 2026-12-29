@@ -2,7 +2,7 @@ export const MINISTRIES = [
   { id: 'revenue', name: 'Department of Revenue & Land Records', shortCode: 'DRLR', slaDays: 5 },
   { id: 'building-plan', name: 'Building Plan Approval Authority', shortCode: 'BPAA', slaDays: 7 },
   { id: 'fire', name: 'Department of Fire & Rescue Services', shortCode: 'DFRS', slaDays: 6 },
-  { id: 'pcb', name: 'State Pollution Control Board (SPCB)', shortCode: 'SPCB', slaDays: 10 },
+  { id: 'pcb', name: 'AP State Pollution Control Board (APPCB)', shortCode: 'APPCB', slaDays: 10 },
   { id: 'environment', name: 'Ministry of Environment, Forest & Climate Change', shortCode: 'MoEFCC', slaDays: 12 },
   { id: 'factories', name: 'Directorate of Factories & Boilers', shortCode: 'DFB', slaDays: 6 },
   { id: 'labour', name: 'Department of Labour & Employment', shortCode: 'DLE', slaDays: 4 },

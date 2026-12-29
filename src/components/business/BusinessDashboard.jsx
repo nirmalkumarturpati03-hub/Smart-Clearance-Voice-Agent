@@ -14,7 +14,7 @@ import DocumentVault from './DocumentVault'
 import ApprovalRoadmap from './ApprovalRoadmap'
 import ApplicationTracker from './ApplicationTracker'
 import FloatingVoiceAgent from './FloatingVoiceAgent'
-import { getDocumentChecklistForBusinessType } from '../../data/aiContent'
+import { getUniqueRequiredDocsForSector } from '../../data/ministryDocuments'
 
 const TABS = [
   { id: 'onboarding', label: 'AI Voice Onboarding', icon: Mic, stepLabel: 'Phase 1' },
@@ -38,8 +38,10 @@ export default function BusinessDashboard({
   const [activeTab, setActiveTab] = useState('onboarding')
   const [lockMessage, setLockMessage] = useState('')
 
-  const checklist = getDocumentChecklistForBusinessType(user.businessType)
-  const verifiedCount = checklist.filter((d) => vault[d.id]?.status === 'Verified').length
+  const { uniqueDocs: checklist } = getUniqueRequiredDocsForSector(
+    profile?.sector || 'manufacturing'
+  )
+  const verifiedCount = checklist.filter((d) => vault[d.docKey]?.status === 'Verified').length
   const myApps = applications.filter(
     (a) => a.ownerId === user.id || a.ownerEmail === user.email
   )
@@ -200,6 +202,7 @@ export default function BusinessDashboard({
       {effectiveTab === 'vault' && (
         <DocumentVault
           user={user}
+          profile={profile}
           vault={vault}
           onSaveDoc={onSaveVaultDoc}
           onNextStep={() => selectTab('roadmap')}
@@ -221,6 +224,7 @@ export default function BusinessDashboard({
       {effectiveTab === 'tracking' && (
         <ApplicationTracker
           user={user}
+          vault={vault}
           applications={applications}
           notifications={notifications}
           onReplyQuery={onReplyQuery}
