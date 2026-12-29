@@ -12,9 +12,13 @@ import {
   fetchApplications,
   fetchBusinessProfile,
   fetchMinistries,
+  fetchNotifications,
   fetchVaultDocuments,
   getCurrentSessionUser,
+  replyToQuery,
+  resubmitRejectedApplication,
   signOutUser,
+  submitNewApplication,
   subscribeToUpdates,
   upsertBusinessProfile,
   upsertVaultDocument,
@@ -23,6 +27,7 @@ import {
 export default function App() {
   const [ministries, setMinistries] = useState(FALLBACK_MINISTRIES)
   const [applications, setApplications] = useState([])
+  const [notifications, setNotifications] = useState([])
   const [user, setUser] = useState(null)
   const [profile, setProfile] = useState(null)
   const [vault, setVault] = useState({})
@@ -35,12 +40,14 @@ export default function App() {
   const refreshData = useCallback(async () => {
     if (!isSupabaseConfigured) return
     try {
-      const [dbMinistries, dbApps] = await Promise.all([
+      const [dbMinistries, dbApps, dbNotifs] = await Promise.all([
         fetchMinistries(),
         fetchApplications(),
+        fetchNotifications(),
       ])
       if (dbMinistries.length > 0) setMinistries(dbMinistries)
       setApplications(dbApps)
+      setNotifications(dbNotifs)
       setErrorBanner('')
     } catch (err) {
       setErrorBanner(
@@ -172,6 +179,32 @@ export default function App() {
     setVault((prev) => ({ ...prev, [saved.id]: saved }))
   }
 
+  async function handleSubmitApplication(payload) {
+    const appId = await submitNewApplication(payload)
+    await refreshData()
+    setNotice(`Submitted ${appId} (${payload.companyName}) to Supabase.`)
+  }
+
+  async function handleReplyQuery(payload) {
+    try {
+      await replyToQuery(payload)
+      await refreshData()
+      setNotice(`Reply saved for ${payload.app.id}. Officer re-review resumed.`)
+    } catch (err) {
+      setErrorBanner(err.message || 'Could not send query reply.')
+    }
+  }
+
+  async function handleResubmitRejected(app) {
+    try {
+      await resubmitRejectedApplication(app)
+      await refreshData()
+      setNotice(`Revised application ${app.id} resubmitted to Supabase.`)
+    } catch (err) {
+      setErrorBanner(err.message || 'Could not resubmit application.')
+    }
+  }
+
   if (!isSupabaseConfigured) {
     return (
       <div className="bg-gov-grid flex min-h-screen flex-col items-center justify-center bg-slate-50 px-4 py-12">
@@ -282,10 +315,15 @@ export default function App() {
             <div className="flex-1">
               <BusinessDashboard
                 user={user}
+                applications={applications}
+                notifications={notifications}
                 profile={profile}
                 vault={vault}
                 onSaveProfile={handleSaveProfile}
                 onSaveVaultDoc={handleSaveVaultDoc}
+                onSubmitApplication={handleSubmitApplication}
+                onReplyQuery={handleReplyQuery}
+                onResubmitRejected={handleResubmitRejected}
               />
             </div>
           )}

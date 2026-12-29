@@ -1,26 +1,30 @@
-# Smart Clearance Voice Agent — Phase 1 (Public Portal)
+# Smart Clearance Voice Agent
 
-Multi-Department Industrial Clearance & Bottleneck AI Agent portal built with React, Vite, Tailwind CSS, and `localStorage`.
+Multi-Department Industrial Clearance & Bottleneck AI Agent portal built with React, Vite, Tailwind CSS, and **Supabase** (Auth, PostgreSQL, Storage, and Realtime).
 
-This repository contains **Phase 1 (Public Dashboard & Authentication)** files only.
+This repository includes **Phases 1–3**:
+- **Phase 1 — Public Dashboard & Auth**:
+  - Public dashboard showing 12 integrated ministries, live status counts, and filter tabs (`Approved`, `Pending`, `Query`, `Rejected`).
+  - **Approved** cards display only the company / industry name and Approved badge; pending/query/rejected cards show required official ministries in sequential order.
+  - Supabase Auth with Business User (Login + Sign Up) and Ministry Officer (Login only).
+- **Phase 2 — AI Voice Onboarding & Secure Document Vault**:
+  - Multilingual voice onboarding assistant (English, Telugu, Hindi) generating an editable Business Profile saved in Supabase.
+  - Auto-generated document checklist based on business type with real file uploads to the private Supabase Storage bucket (`vault-docs`).
+  - Strict sequential phase unlocking (`Phase 1 → Phase 2 → Phase 3 → Phase 4`).
+- **Phase 3 — Approval Roadmap, Payment, Tracking & AI Support**:
+  - Sequential approval roadmap with parallel dependency callouts.
+  - Mock Single-Window Payment Gateway with a tiered **1%–2% convenience fee** and duplicate-payment protection (*"You have already completed the payment"*).
+  - Live application tracker with renewal dates, AI Query Explainer + draft reply, AI Rejection Analysis + resubmission, and a floating AI Voice Assistant.
 
-## Features
-- **Public Dashboard**:
-  - Top header with the Smart Clearance Voice Agent logo, quick statistics, and **Login / Register** button.
-  - Summary KPI cards showing 12 integrated Ministries/Departments, Total Applications, Approved, In Progress, and Rejected counts.
-  - Filter tabs: **Approved** (default), **Pending**, **Query**, and **Rejected**.
-  - **Approved** application cards show only the company / industry name and Approved badge.
-  - **Pending**, **Query**, and **Rejected** cards show only the required official ministries in sequential order (`Sent`, `Queued`, `Query`, `Rejected`, `Stopped`).
-- **Dual-Role Authentication**:
-  - **Business User**: Login + Sign Up (Full Name, Phone Number, Email, Business Type: Incorporated Company, LLP, Sole Proprietorship).
-  - **Ministry Officer**: Login only (*"Government accounts are pre-created in the database."*) with demo government credentials.
-
-## Local Development
-```bash
-npm install
-npm run dev
-```
-
-## Demo Credentials
-- **Business User**: `investor@bharatalloys.in` / `demo123`
-- **Ministry Officers** (password: `demo123`): `officer@fire.gov`, `officer@pcb.gov`, `officer@building.gov`, `officer@labour.gov`, `officer@env.gov`, `officer@revenue.gov`
+## Setup
+1. Run `supabase/schema.sql` in your Supabase Dashboard → **SQL Editor**.
+2. Copy `.env.example` to `.env` and add your Supabase values:
+   ```env
+   VITE_SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co
+   VITE_SUPABASE_ANON_KEY=YOUR_SUPABASE_PUBLISHABLE_KEY
+   ```
+3. Install and start:
+   ```bash
+   npm install
+   npm run dev
+   ```

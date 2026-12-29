@@ -1,26 +1,48 @@
 import { useState } from 'react'
-import { Mic, FolderLock, Building2, Lock, CheckCircle2, AlertCircle } from 'lucide-react'
+import {
+  Mic,
+  FolderLock,
+  GitBranch,
+  Activity,
+  Building2,
+  Lock,
+  CheckCircle2,
+  AlertCircle,
+} from 'lucide-react'
 import VoiceOnboarding from './VoiceOnboarding'
 import DocumentVault from './DocumentVault'
+import ApprovalRoadmap from './ApprovalRoadmap'
+import ApplicationTracker from './ApplicationTracker'
+import FloatingVoiceAgent from './FloatingVoiceAgent'
 import { getDocumentChecklistForBusinessType } from '../../data/aiContent'
 
 const TABS = [
   { id: 'onboarding', label: 'AI Voice Onboarding', icon: Mic, stepLabel: 'Phase 1' },
   { id: 'vault', label: 'Document Vault', icon: FolderLock, stepLabel: 'Phase 2' },
+  { id: 'roadmap', label: 'Roadmap & Payment', icon: GitBranch, stepLabel: 'Phase 3' },
+  { id: 'tracking', label: 'Tracking & AI Help', icon: Activity, stepLabel: 'Phase 4' },
 ]
 
 export default function BusinessDashboard({
   user,
+  applications,
+  notifications,
   profile,
   vault,
   onSaveProfile,
   onSaveVaultDoc,
+  onSubmitApplication,
+  onReplyQuery,
+  onResubmitRejected,
 }) {
   const [activeTab, setActiveTab] = useState('onboarding')
   const [lockMessage, setLockMessage] = useState('')
 
   const checklist = getDocumentChecklistForBusinessType(user.businessType)
   const verifiedCount = checklist.filter((d) => vault[d.id]?.status === 'Verified').length
+  const myApps = applications.filter(
+    (a) => a.ownerId === user.id || a.ownerEmail === user.email
+  )
 
   const isPhase1Done = Boolean(
     profile?.companyName?.trim() &&
@@ -31,6 +53,7 @@ export default function BusinessDashboard({
   )
   const isPhase2Done =
     isPhase1Done && checklist.length > 0 && verifiedCount === checklist.length
+  const isPhase3Done = isPhase2Done && myApps.length > 0
 
   const tabStatus = {
     onboarding: { unlocked: true, completed: isPhase1Done, lockReason: '' },
@@ -39,6 +62,17 @@ export default function BusinessDashboard({
       completed: isPhase2Done,
       lockReason:
         'Complete and confirm Phase 1 (AI Voice Onboarding) with all 5 profile fields before unlocking Phase 2 (Document Vault).',
+    },
+    roadmap: {
+      unlocked: isPhase2Done,
+      completed: isPhase3Done,
+      lockReason: `Upload and verify all ${checklist.length} required documents in Phase 2 (Document Vault) — currently ${verifiedCount}/${checklist.length} verified — to unlock Phase 3 (Roadmap & Payment).`,
+    },
+    tracking: {
+      unlocked: isPhase3Done || myApps.length > 0,
+      completed: false,
+      lockReason:
+        'Complete fee payment and submit your application in Phase 3 (Roadmap & Payment) to unlock Phase 4 (Tracking & AI Help).',
     },
   }
 
@@ -52,10 +86,18 @@ export default function BusinessDashboard({
     setActiveTab(tabId)
   }
 
+  async function handleSubmitted(payload) {
+    await onSubmitApplication(payload)
+    setLockMessage('')
+    setActiveTab('tracking')
+  }
+
+  // Ensure user never stays on a locked tab if progress changes
   const effectiveTab = tabStatus[activeTab]?.unlocked ? activeTab : 'onboarding'
 
   return (
     <main className="mx-auto max-w-7xl px-4 py-8 pb-24 sm:px-6 lg:px-8">
+      {/* Top Role Banner */}
       <div className="mb-6 flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs md:flex-row md:items-center">
         <div className="flex items-start gap-3.5">
           <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-civic-900 text-sky-300">
@@ -69,12 +111,14 @@ export default function BusinessDashboard({
               Welcome, {user.fullName}
             </h1>
             <p className="mt-0.5 text-xs text-slate-500 sm:text-sm">
-              Complete voice onboarding and verify reusable vault documents in order.
+              Complete each phase in order (Phase 1 → Phase 2 → Phase 3 → Phase 4). The
+              next phase unlocks automatically once the current phase is completed.
             </p>
           </div>
         </div>
       </div>
 
+      {/* Sequential Phase Navigation Tabs */}
       <div
         role="tablist"
         aria-label="Business dashboard phases"
@@ -94,6 +138,7 @@ export default function BusinessDashboard({
               role="tab"
               aria-selected={isActive}
               aria-disabled={isLocked}
+              title={isLocked ? status.lockReason : `${tab.stepLabel}: ${tab.label}`}
               onClick={() => selectTab(tab.id)}
               className={`flex shrink-0 flex-1 items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-xs font-semibold transition sm:text-sm ${
                 isActive
@@ -129,6 +174,7 @@ export default function BusinessDashboard({
         })}
       </div>
 
+      {/* Inline Lock Notice Banner */}
       {lockMessage && (
         <div
           role="alert"
@@ -139,6 +185,7 @@ export default function BusinessDashboard({
         </div>
       )}
 
+      {/* Tab Views */}
       {effectiveTab === 'onboarding' && (
         <VoiceOnboarding
           profile={profile}
@@ -155,9 +202,33 @@ export default function BusinessDashboard({
           user={user}
           vault={vault}
           onSaveDoc={onSaveVaultDoc}
-          onNextStep={() => {}}
+          onNextStep={() => selectTab('roadmap')}
         />
       )}
+
+      {effectiveTab === 'roadmap' && (
+        <ApprovalRoadmap
+          user={user}
+          profile={profile}
+          vault={vault}
+          existingApps={myApps}
+          onSubmitApplication={handleSubmitted}
+          onGoVault={() => selectTab('vault')}
+          onGoTracking={() => selectTab('tracking')}
+        />
+      )}
+
+      {effectiveTab === 'tracking' && (
+        <ApplicationTracker
+          user={user}
+          applications={applications}
+          notifications={notifications}
+          onReplyQuery={onReplyQuery}
+          onResubmitRejected={onResubmitRejected}
+        />
+      )}
+
+      <FloatingVoiceAgent onJumpTab={selectTab} />
     </main>
   )
 }
